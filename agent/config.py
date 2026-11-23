@@ -29,8 +29,8 @@ class Config:
             "function": {
                 "name": "get_calendar_day",
                 "description": (
-                    "Liefert alle Kalendertermine (Titel, Start, Ende, Ort)"
-                    "eines einzelnen Tages. Ein freier Tag hat eine leere Liste."
+                    "Returns all calendar events (title, start, end, location) "
+                    "of a single day. A free day has an empty list."
                 ),
                 "parameters": {
                     "type": "object",
@@ -38,11 +38,69 @@ class Config:
                         "date": {
                             "type": "string",
                             "description": (
-                                "Datum im Format YYYY-MM-DD, z.B. 2026-10-28"
+                                "Date in the format YYYY-MM-DD, e.g. 2026-10-28"
                             ),
                         },
                     },
                 },
             },
-        }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "get_weather",
+                "description": (
+                    "Returns the weather forecast for a city on a single day."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "city": {
+                            "type": "string",
+                            "description": (
+                                "City slug: 'ulm' or 'muenchen'"
+                            ),
+                        },
+                        "date": {
+                            "type": "string",
+                            "description": (
+                                "Date in the format YYYY-MM-DD, e.g. 2026-10-28"
+                            ),
+                        },
+                    },
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "get_transit",
+                "description": (
+                    "Returns the train connections between two places on a single day."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "departure_station": {
+                            "type": "string",
+                            "description": (
+                                "Departure slug: 'ulm' or 'muenchen'"
+                            ),
+                        },
+                        "arrival_station": {
+                            "type": "string",
+                            "description": (
+                                "Arrival slug: 'ulm' or 'muenchen'"
+                            ),
+                        },
+                        "date": {
+                            "type": "string",
+                            "description": (
+                                "Date in the format YYYY-MM-DD, e.g. 2026-10-28"
+                            ),
+                        },
+                    },
+                },
+            },
+        },
     ]

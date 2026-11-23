@@ -1,8 +1,9 @@
 # agentic-interaction-ws2627
 
-Calendar assistant for the exercise *Agentic Interaction* (WS 2026/27, Ulm University).
-The model calls the tool `get_calendar_day` to read the appointments of a single day
-and answers the question with the result (model → tool → model).
+Scheduling and travel assistant for the exercise *Agentic Interaction* (WS 2026/27,
+Ulm University). The model calls tools for calendar, weather and train connections,
+possibly several in one run, and answers the question with the results
+(model → tools → model).
 
 ## Setup
 
@@ -32,7 +33,10 @@ Run from the repository root:
 
 ```bash
 python -m agent "Was steht am 2026-10-29 im Kalender?"
+python -m agent "How do I get to Munich on 29 Oct 2026, and do I need an umbrella?"
 ```
+
+The agent answers in the language of the question.
 
 The answer goes to standard output. Exit codes:
 
@@ -47,16 +51,35 @@ The answer goes to standard output. Exit codes:
 
 | File               | Content                                                         |
 |--------------------|-----------------------------------------------------------------|
-| `agent/__main__.py`| Entry point, agent loop, tool implementation `get_calendar_day` |
-| `agent/config.py`  | Configuration from `.env` file, and static configuration values |
+| `agent/__main__.py`| Entry point, system prompt, agent loop, tool implementations    |
+| `agent/config.py`  | Configuration from `.env` file, static values, tool definitions |
 | `agent/logger.py`  | `Logger` and `StopWatch` classes for logging and timekeeping    |
 | `agent/types.py`   | `Event` enum with the log event types                           |
 
-## Tool
+## Tools
 
-`get_calendar_day(date)` reads `{DATA_BASE_URL}/calendar/{YYYY-MM-DD}.json`.
-A 404 yields an empty event list (free day); other errors are returned to the
-model as `{"error": ...}`.
+All dates use `YYYY-MM-DD`. The data covers 2026-10-26 to 2026-11-08 and the
+places `ulm` and `muenchen` (route Ulm ↔ München); see `index.json` in the data
+repository.
+
+| Tool | Reads | Result on 404 |
+|------|-------|---------------|
+| `get_calendar_day(date)` | `calendar/{date}.json` | empty `events` list (free day) |
+| `get_weather(city, date)` | `weather/{city}/{date}.json` | all values `null` |
+| `get_transit(departure_station, arrival_station, date)` | `transit/{from}/{to}/{date}.json` | empty `connections` list |
+
+**Place names.** Before the request, `slug()` normalizes city and station
+names to the slugs of the data: lower case, umlauts transliterated, suffixes
+such as `Hbf` removed, and `Munich` mapped to `muenchen`. `München`, `Munich`
+and `München Hbf` therefore all become `muenchen`.
+
+**Missing data.** A 404 means *no data*, not a failure. The result carries the
+note `no data (404)`, and the system prompt tells the model to say that no data
+is available instead of inventing values. Other errors (invalid date, HTTP
+errors, network problems) are returned to the model as `{"error": ...}`.
+
+**Defaults.** If the question names no starting point, the agent assumes Ulm
+(`home` in `context.json`).
 
 ## Logs
 

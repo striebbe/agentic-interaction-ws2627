@@ -39,7 +39,61 @@ def get_calendar_day(date: str):
     except urllib.error.HTTPError as e:
         if e.code == 404:
             # Return an empty list for a free day, instead of an error.
-            return {"date": date, "events": [], "note": "keine Daten (404)"}
+            return {"date": date, "events": [], "note": "no data (404)"}
+        return {"error": f"HTTP {e.code}"}
+    except Exception as e:  # noqa: BLE001
+        return {"error": str(e)}
+
+
+def get_weather(city: str, date: str):
+    """Return the weather forecast for a single day."""
+    try:
+        datetime.strptime(date, "%Y-%m-%d")
+    except (TypeError, ValueError):
+        return {"error": f"invalid date '{date}', expected YYYY-MM-DD"}
+
+    url = f"{Config.DATA_BASE_URL.rstrip('/')}/weather/{city}/{date}.json"
+    try:
+        with urllib.request.urlopen(url, timeout=Config.TIMEOUT) as response:
+            return json.load(response)
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            # Return an empty list for a free day, instead of an error.
+            return {
+                "city": city,
+                "date": date,
+                "temp_c": None,
+                "condition": None,
+                "rain_probability": None,
+                "wind_kmh": None,
+                "note": "no data (404)",
+            }
+        return {"error": f"HTTP {e.code}"}
+    except Exception as e:  # noqa: BLE001
+        return {"error": str(e)}
+
+
+def get_transit(departure_station: str, arrival_station: str, date: str):
+    """Return the train connections for a single day."""
+    try:
+        datetime.strptime(date, "%Y-%m-%d")
+    except (TypeError, ValueError):
+        return {"error": f"invalid date '{date}', expected YYYY-MM-DD"}
+
+    url = f"{Config.DATA_BASE_URL.rstrip('/')}/transit/{departure_station}/{arrival_station}/{date}.json"  # noqa: E501
+    try:
+        with urllib.request.urlopen(url, timeout=Config.TIMEOUT) as response:
+            return json.load(response)
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            # Return an empty list for a free day, instead of an error.
+            return {
+                "from": departure_station,
+                "to": arrival_station,
+                "date": date,
+                "connections": [],
+                "note": "no data (404)",
+            }
         return {"error": f"HTTP {e.code}"}
     except Exception as e:  # noqa: BLE001
         return {"error": str(e)}
@@ -62,12 +116,33 @@ def run_tool(tool_call: ChatCompletionMessageFunctionToolCall):
             # respond to the model with the result of the
             # get_calendar_day function call.
             result = get_calendar_day(arguments["date"])
+        elif tool_name == "get_weather":
+            # get the arguments from the model request
+            # and call the get_weather function with the city and date arguments.
+            arguments = json.loads(tool_arguments)
+
+            # respond to the model with the result of the
+            # get_weather function call.
+            result = get_weather(arguments["city"], arguments["date"])
+        elif tool_name == "get_transit":
+            # get the arguments from the model request
+            # and call the get_transit function with the
+            # departure_station, arrival_station and date arguments.
+            arguments = json.loads(tool_arguments)
+
+            # respond to the model with the result of the
+            # get_transit function call.
+            result = get_transit(
+                arguments["departure_station"],
+                arguments["arrival_station"],
+                arguments["date"],
+            )
         else:
             # the model requested a tool that is not implemented
-            result = {"error": f"unbekanntes Tool: {tool_call.function.name}"}
+            result = {"error": f"unknown tool: {tool_call.function.name}"}
     except Exception as e:  # noqa: BLE001
         # respond to the model with an error message
-        result = {"error": f"ungültige Argumente für {tool_call.function.name}: {e}"}
+        result = {"error": f"invalid arguments for {tool_call.function.name}: {e}"}
 
     logger.log(
         Event.TOOL_RESULT,
@@ -83,11 +158,11 @@ def main():
     """Run the calendar assistant with a user question from the command line."""
     # get the users question from the command line arguments
     if len(sys.argv) < 2:
-        print("Aufruf: python -m agent <Frage>", file=sys.stderr)
+        print("Usage: python -m agent <question>", file=sys.stderr)
         return 2
     question = " ".join(sys.argv[1:])
     if question.strip() == "":
-        print("Fehler: keine Frage angegeben", file=sys.stderr)
+        print("Error: no question given", file=sys.stderr)
         return 2
 
     # The openai chat api is stateless,
@@ -97,12 +172,38 @@ def main():
         {
             "role": "system",
             "content": (
-                "Du bist ein Kalenderassistent. "
-                f"Heute ist {date.today().isoformat()}. "
-                "Nutze get_calendar_day (ein Aufruf pro Tag), um Termine abzufragen. "
-                "Antworte nur mit den relevanten Informationen. "
-                "Liefert ein Tool einen Fehler, korrigiere den Aufruf oder sage, "
-                "dass die Information nicht verfügbar ist."
+                "You are an assistant for scheduling and travel planning. "
+                f"Today is {date.today().isoformat()}. "
+                "Answer concisely and factually, in the language of the "
+                "user's question.\n\n"
+                "Tools:\n"
+                "- get_calendar_day(date): appointments of a single day. "
+                "One call per day.\n"
+                "- get_weather(city, date): weather forecast for a city on a "
+                "single day.\n"
+                "- get_transit(departure_station, arrival_station, date): "
+                "train connections on a single day.\n\n"
+                "Rules:\n"
+                "1. Convert relative dates (tomorrow, next Monday, ...) to "
+                "YYYY-MM-DD using today's date.\n"
+                "2. Only call the tools that the question needs. "
+                "The default starting point is Ulm (home) unless stated "
+                "otherwise. If a place, date or station is missing but can be "
+                "derived from calendar appointments, read the calendar first. "
+                "Only ask the user if it cannot be derived.\n"
+                "3. Never invent data. Use only tool results. "
+                "A result with the note 'no data (404)' means: no information "
+                "is available (for the calendar: a free day), not that "
+                "something is wrong. State clearly that no data is available "
+                "instead of guessing.\n"
+                "4. If a tool returns an error, correct the call "
+                "(e.g. date format) and retry at most once. "
+                "Otherwise say clearly that the information is unavailable.\n"
+                "5. Run independent queries (e.g. several days) separately, "
+                "but without unnecessary repetition.\n"
+                "6. Finish with a short answer containing the relevant facts "
+                "(times, places, weather, connection) and, where useful, a "
+                "recommendation (e.g. which connection fits the appointment)."
             ),
         },
         {"role": "user", "content": question},
@@ -129,7 +230,7 @@ def main():
                 if "tool call validation failed" in str(e):
                     logger.log(Event.ERROR, ok=False)
                     print(
-                        "Error: ungültiger Tool Call vom Modell angefordert",
+                        "Error: model requested an invalid tool call",
                         file=sys.stderr,
                     )
                     continue
@@ -138,10 +239,10 @@ def main():
             except openai.RateLimitError:
                 logger.log(Event.ERROR, ok=False)
                 print(
-                    "Error: Rate limit des Modells erreicht",
+                    "Error: rate limit exceeded, please try again later",
                     file=sys.stderr,
                 )
-                continue
+                return 1
 
             message = response.choices[0].message
             messages.append(message.model_dump(exclude_none=True))  # type: ignore
@@ -151,7 +252,7 @@ def main():
                 answer = (message.content or "").strip()
                 logger.log(Event.FINAL, ok=bool(answer), stopwatch="full_run")
                 if not answer:
-                    print("Error: keine Antwort vom Modell erhalten", file=sys.stderr)
+                    print("Error: no answer from the model", file=sys.stderr)
                     return 1
                 break
 
@@ -160,8 +261,8 @@ def main():
                     result = run_tool(tool_call)
                 else:
                     result = {
-                        "error": "ungültiger Tool Call:"
-                        "es wird ein Funktionsname als Tool erwartet"
+                        "error": "invalid tool call: "
+                        "a function name is expected as tool"
                     }
                     logger.log(Event.TOOL_CALL, ok=False)
                 messages.append(
@@ -173,12 +274,12 @@ def main():
                 )
         else:
             logger.log(Event.FINAL, ok=False)
-            print("Error: maximale Anzahl an Aufrufen erreicht", file=sys.stderr)
+            print("Error: maximum number of steps reached", file=sys.stderr)
             return 3
 
     except Exception as e:  # noqa: BLE001
         logger.log(Event.ERROR, ok=False)
-        print(f"Error: unerwarteter Fehler ({type(e).__name__}): {e}", file=sys.stderr)
+        print(f"Error: unexpected error ({type(e).__name__}): {e}", file=sys.stderr)
         return 1
 
     print(answer)

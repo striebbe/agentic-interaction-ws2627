@@ -1,4 +1,4 @@
-"""Custom types for the calendar assistant."""
+"""Custom types for the agent."""
 
 from enum import Enum
 
@@ -11,3 +11,6 @@ class Event(Enum):
     TOOL_RESULT = "tool_result"
     FINAL = "final"
     ERROR = "error"
+    APPROVAL_REQUEST = "approval_request"
+    APPROVAL_GRANTED = "approval_granted"
+    APPROVAL_DENIED = "approval_denied"

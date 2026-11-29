@@ -1,10 +1,10 @@
-"""Logging for the calendar assistant."""
+"""Logging for the agent."""
 
 import json
 from datetime import UTC, datetime
 from pathlib import Path
 
-from agent.config import Config
+from agent.config import CONDITION, MODEL
 from agent.types import Event
 
 
@@ -38,10 +38,11 @@ class Logger:
             "ts": datetime.now(UTC).isoformat(),
             "run_id": self.run_id,
             "event": event.value,
+            "condition": CONDITION,
             "tool": tool,
             "args": args,
             "ok": ok,
-            "model": Config.MODEL,
+            "model": MODEL,
             "duration_ms": duration,
         }
         record = {k: v for k, v in record.items() if v is not None}

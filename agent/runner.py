@@ -11,11 +11,13 @@ from agent.config import (
     MODEL,
     OPENAI_API_KEY,
     OPENAI_BASE_URL,
+    RATE_LIMIT_WAIT,
     TIMEOUT,
     TOOLS,
     get_system_prompt,
 )
 from agent.logger import Logger
+from agent.ratelimit import call_with_wait
 from agent.trigger import decide, load_context, task_from_signal
 from agent.types import Event
 
@@ -88,10 +90,15 @@ def run(question: str, logger: Logger, today: date):
                 # Asks the model for a response
                 # passes the current conversation
                 # and the list of tools (functions) it can call.
-                response = client.chat.completions.create(
-                    model=MODEL,
-                    messages=messages,  # type: ignore
-                    tools=TOOLS,
+                # With RATE_LIMIT_WAIT > 0, a rate limit is waited out here.
+                response = call_with_wait(
+                    lambda: client.chat.completions.create(
+                        model=MODEL,
+                        messages=messages,  # type: ignore
+                        tools=TOOLS,
+                    ),
+                    logger,
+                    RATE_LIMIT_WAIT,
                 )
             except openai.BadRequestError as e:
                 if "tool call validation failed" in str(e):
@@ -106,7 +113,8 @@ def run(question: str, logger: Logger, today: date):
             except openai.RateLimitError:
                 logger.log(event=Event.ERROR, ok=False)
                 print(
-                    "Error: rate limit exceeded, please try again later",
+                    "Error: rate limit exceeded, please try again later "
+                    "(or set RATE_LIMIT_WAIT to wait for the reset)",
                     file=sys.stderr,
                 )
                 return 1

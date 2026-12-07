@@ -20,7 +20,9 @@ OPENAI_API_KEY: str = env.str("OPENAI_API_KEY")
 DATA_BASE_URL: str = env.str("DATA_BASE_URL")
 
 ROOT = Path(__file__).resolve().parent.parent
-CALENDAR_FILE = ROOT / "var" / "calendar.jsonl"
+# Both can be redirected, e.g. by the tests, so they do not touch logs/ and var/.
+LOG_DIR = Path(env.str("LOG_DIR", str(ROOT / "logs")))
+CALENDAR_FILE = Path(env.str("CALENDAR_FILE", str(ROOT / "var" / "calendar.jsonl")))
 
 # Study condition: "preview" (plan + approval first) or "direct"
 CONDITIONS: tuple[str, ...] = ("preview", "direct")
@@ -36,6 +38,11 @@ IRREVERSIBLE_TOOLS: frozenset[str] = frozenset({"create_event"})
 MAX_STEPS: int = 8
 TIMEOUT: int = 15
 MAX_RETRIES: int = 5
+
+# Optional: on a rate limit (HTTP 429), wait for the reset and retry the same
+# model request, at most this many seconds in total per request.
+# 0 (default) = off: the run stops with an error.
+RATE_LIMIT_WAIT: float = env.float("RATE_LIMIT_WAIT", 0)
 
 TOOLS: list[ChatCompletionToolParam] = [
     {

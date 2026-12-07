@@ -113,7 +113,7 @@ def create_event(
         if isinstance(location, str) and location.strip()
         else None,
     }
-    CALENDAR_FILE.parent.mkdir(exist_ok=True)
+    CALENDAR_FILE.parent.mkdir(parents=True, exist_ok=True)
     with CALENDAR_FILE.open("a", encoding="utf-8") as f:
         f.write(json.dumps(event, ensure_ascii=False) + "\n")
     return {"status": "created", "event": event}

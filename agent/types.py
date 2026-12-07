@@ -13,6 +13,7 @@ class Event(Enum):
     TOOL_RESULT = "tool_result"
     FINAL = "final"
     ERROR = "error"
+    RATE_LIMIT_WAIT = "rate_limit_wait"
     APPROVAL_REQUEST = "approval_request"
     APPROVAL_GRANTED = "approval_granted"
     APPROVAL_DENIED = "approval_denied"

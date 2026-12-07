@@ -2,9 +2,8 @@
 
 import json
 from datetime import UTC, datetime
-from pathlib import Path
 
-from agent.config import CONDITION, MODEL
+from agent.config import CONDITION, LOG_DIR, MODEL
 from agent.types import Event
 
 
@@ -19,9 +18,8 @@ class Logger:
         self.stopwatch = StopWatch()
         self.origin = origin
 
-        root = Path(__file__).resolve().parent.parent
-        log_dir = root / "logs"
-        log_dir.mkdir(exist_ok=True)
+        log_dir = LOG_DIR
+        log_dir.mkdir(parents=True, exist_ok=True)
 
         stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S-%f")
         self.run_id = f"run-{stamp}"

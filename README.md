@@ -29,6 +29,9 @@ variables take precedence over the file.
 | `CONDITION`       | `preview` or `direct` (required, see below)                 |
 | `AUTO_APPROVE`    | `1` approves every irreversible action without asking       |
 | `NOW`             | Only for `--trigger`: replaces `now` from `context.json`, format `YYYY-MM-DDTHH:MM` |
+| `RATE_LIMIT_WAIT` | Optional: seconds to wait in total per model request for a rate-limit reset (HTTP 429) before giving up; `0`/unset = off |
+| `LOG_DIR`         | Optional: log folder, default `logs/`                       |
+| `CALENDAR_FILE`   | Optional: file for created appointments, default `var/calendar.jsonl` |
 
 ## Usage
 
@@ -118,11 +121,54 @@ The answer goes to standard output. Exit codes:
 | 2    | No question given (or `--trigger` with extra arguments) |
 | 3    | Step limit (`MAX_STEPS`) reached without answer |
 
+### Rate limit
+
+The endpoint allows only about 8000 tokens per minute; one run with tools
+uses several thousand. By default a rate limit (HTTP 429) that the OpenAI
+client's own retries do not resolve ends the run with exit code 1. With
+`RATE_LIMIT_WAIT=<seconds>` the agent instead waits for the reset and
+repeats the same model request, at most that many seconds per request
+(`agent/ratelimit.py`). The wait time comes from `retry-after-ms`,
+`retry-after`, `x-ratelimit-reset-tokens` or the "try again in ..." of the
+error message (default 10 s). Each wait is logged as `rate_limit_wait` and
+announced on standard error.
+
+```bash
+RATE_LIMIT_WAIT=120 CONDITION=direct python -m agent --trigger
+```
+
+## Tests
+
+```bash
+pip install -r requirements.txt   # includes pytest
+pytest                        # offline tests, about 20 s, no API calls
+RUN_LIVE=1 pytest -m live -v  # against the real model (.env), a few minutes
+```
+
+- **Offline** (`tests/test_trigger.py`, `tests/test_ratelimit.py`,
+  `tests/test_runs.py`): unit tests for the trigger rule and the rate-limit
+  waiting, plus end-to-end runs of `python -m agent` against a fake model
+  with scripted replies and a local copy of the mock data (`tests/data`).
+  They cover questions, `direct`/`preview` (approve, deny, `AUTO_APPROVE`),
+  invalid `CONDITION`, `--trigger` in and outside quiet hours, without
+  signal, with signal, invalid `NOW`, and rate limits with and without
+  `RATE_LIMIT_WAIT`. They check exit codes, stdout/stderr, logs and created
+  appointments, but not what a real model would decide.
+- **Live** (`tests/test_live.py`, marker `live`, only with `RUN_LIVE=1`):
+  a few runs against the real model and data from `.env`, e.g. that the
+  triggered run with the mock data creates nothing. They set
+  `RATE_LIMIT_WAIT=180` unless it is set already.
+
+All tests write logs and appointments to a temporary folder (`LOG_DIR`,
+`CALENDAR_FILE`), not to `logs/` and `var/`.
+
 ## Project structure
 
 | File               | Content                                                         |
 |--------------------|-----------------------------------------------------------------|
 | `agent/__main__.py`| Entry points (question / `--trigger`), `CONDITION` check, system prompt, agent loop |
+| `agent/ratelimit.py` | Optional waiting for a rate-limit reset (`RATE_LIMIT_WAIT`)  |
+| `tests/`           | Offline and live tests, see *Tests*                             |
 | `agent/trigger.py` | Context, `NOW`, quiet-hours/signal rule, signal → task          |
 | `agent/approval.py`| Everything that differs between `preview` and `direct`: plan, approval question, report, execution and logging of tool calls |
 | `agent/tools.py`   | Tool implementations and `call_tool()` dispatch (`TOOL_FUNCTIONS`) |
@@ -172,7 +218,7 @@ object per line; the folder is git-ignored). Fields without a value are omitted.
 |---------------|------------------------------------------------------------------|
 | `ts`          | Timestamp, ISO 8601 (UTC)                                        |
 | `run_id`      | One ID per run                                                   |
-| `event`       | `user_task` (requested) or `trigger` / `trigger_skipped` (triggered), then `tool_call`, `tool_result`, `final`, `error`; in `preview` also `approval_request` followed by `approval_granted` or `approval_denied` |
+| `event`       | `user_task` (requested) or `trigger` / `trigger_skipped` (triggered), then `tool_call`, `tool_result`, `final`, `error`, `rate_limit_wait`; in `preview` also `approval_request` followed by `approval_granted` or `approval_denied` |
 | `condition`   | `preview` or `direct` (on every line)                            |
 | `origin`      | `requested` or `triggered` (on every line)                       |
 | `now`         | Time the trigger decision used (`trigger`, `trigger_skipped`)    |

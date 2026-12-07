@@ -41,7 +41,7 @@ def ask_approval(
     """
     tool_name = tool_call.function.name
     tool_arguments = tool_call.function.arguments
-    logger.log(Event.APPROVAL_REQUEST, tool=tool_name, args=tool_arguments)
+    logger.log(event=Event.APPROVAL_REQUEST, tool=tool_name, args=tool_arguments)
 
     question = f"Execute {describe_call(tool_call)}? [y/N] "
     if AUTO_APPROVE:
@@ -58,7 +58,7 @@ def ask_approval(
         approved = reply.strip().lower() in {"y", "yes", "j", "ja"}
 
     logger.log(
-        Event.APPROVAL_GRANTED if approved else Event.APPROVAL_DENIED,
+        event=Event.APPROVAL_GRANTED if approved else Event.APPROVAL_DENIED,
         tool=tool_name,
         args=tool_arguments,
         ok=approved,
@@ -74,7 +74,7 @@ def run_tool(tool_call: ChatCompletionMessageFunctionToolCall, logger: Logger) -
     logger.stopwatch.start("tool_call")
     result = call_tool(tool_name, tool_arguments)
     logger.log(
-        Event.TOOL_RESULT,
+        event=Event.TOOL_RESULT,
         tool=tool_name,
         args=tool_arguments,
         ok="error" not in result,
@@ -108,10 +108,10 @@ def handle_tool_calls(tool_calls, logger: Logger) -> list[dict]:
     for tool_call in tool_calls:
         if not isinstance(tool_call, ChatCompletionMessageFunctionToolCall):
             result = {"error": "invalid tool call: a function name is expected as tool"}
-            logger.log(Event.TOOL_CALL, ok=False)
+            logger.log(event=Event.TOOL_CALL, ok=False)
         else:
             logger.log(
-                Event.TOOL_CALL,
+                event=Event.TOOL_CALL,
                 tool=tool_call.function.name,
                 args=tool_call.function.arguments,
             )
@@ -122,7 +122,7 @@ def handle_tool_calls(tool_calls, logger: Logger) -> list[dict]:
             ):
                 result = NOT_APPROVED
                 logger.log(
-                    Event.TOOL_RESULT,
+                    event=Event.TOOL_RESULT,
                     tool=tool_call.function.name,
                     args=tool_call.function.arguments,
                     ok=False,

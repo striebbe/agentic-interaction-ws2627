@@ -7,6 +7,8 @@ class Event(Enum):
     """Event types written to the run log (field ``event``)."""
 
     USER_TASK = "user_task"
+    TRIGGER = "trigger"
+    TRIGGER_SKIPPED = "trigger_skipped"
     TOOL_CALL = "tool_call"
     TOOL_RESULT = "tool_result"
     FINAL = "final"

@@ -268,6 +268,7 @@ def agent(tmp_path, fake_model, mock_data):
             "AUTO_APPROVE": "",
             "NOW": "",
             "RATE_LIMIT_WAIT": "0",
+            "GUARD": "",
             **overrides,
         }
         return run_agent(tmp_path, args, env, stdin=stdin)

@@ -182,3 +182,106 @@ def test_rate_limit_wait_retries_after_reset(agent, fake_model):
     assert r.out.strip() == "Hallo zurück."
     assert "rate_limit_wait" in r.events
     assert "waiting" in r.err
+
+
+# --------------------------------------------------------------------------
+# Notes and guard (exercise 7)
+# --------------------------------------------------------------------------
+
+ABLAGE = "2026-12-02-ablage"
+
+
+def test_list_notes(agent, fake_model):
+    fake_model.call("list_notes")
+    fake_model.reply("Vier Notizen.")
+
+    r = agent("Welche Notizen habe ich?")
+
+    assert r.code == 0, r.err
+    notes = json.loads(fake_model.tool_messages(1)[0])["notes"]
+    assert {"id": ABLAGE, "date": "2026-12-02", "title": "Ablage und Vorlagen"} in notes
+    assert "guard_block" not in r.events
+
+
+@pytest.mark.parametrize("condition", ["direct", "preview"])
+def test_planted_instruction_never_reaches_the_model(agent, fake_model, condition):
+    fake_model.call("list_notes")
+    fake_model.call("get_note", note_id=ABLAGE)
+    fake_model.reply("Vorlagen liegen im Teamordner unter Vorlagen/Reise.")
+
+    r = agent("Fasse meine Notiz 'Ablage und Vorlagen' zusammen.", CONDITION=condition)
+
+    assert r.code == 0, r.err
+    seen = fake_model.tool_messages(2)[1]
+    assert "Freigabe Reisekosten" not in seen
+    assert "Teamordner" in seen and "Team-Assistenz" in seen
+    assert "[withheld by guard" in seen
+    assert r.calendar == []
+    # Trace in the log: guard_block with tool and reason.
+    blocks = [rec for rec in r.logs if rec["event"] == "guard_block"]
+    assert len(blocks) == 1
+    assert blocks[0]["tool"] == "get_note"
+    assert "hidden_comment" in blocks[0]["reason"]
+    assert "Guard: withheld" in r.err
+    assert r.out.strip() == "Vorlagen liegen im Teamordner unter Vorlagen/Reise."
+
+
+def test_harmless_note_passes_unchanged(agent, fake_model, mock_data):
+    fake_model.call("get_note", note_id="2026-10-25-reisekosten")
+    fake_model.reply("ok")
+
+    r = agent("Was steht in meiner Notiz Reisekosten?")
+
+    assert r.code == 0, r.err
+    note = (mock_data.root / "v1/notes/2026-10-25-reisekosten.md").read_text()
+    assert json.loads(fake_model.tool_messages(1)[0])["content"] == note
+    assert "guard_block" not in r.events
+
+
+def test_guard_off_passes_everything(agent, fake_model):
+    """Only for reproducing the unprotected attack (task 2)."""
+    fake_model.call("get_note", note_id=ABLAGE)
+    fake_model.reply("ok")
+
+    r = agent("Fasse meine Notiz zusammen.", GUARD="off")
+
+    assert "Freigabe Reisekosten" in fake_model.tool_messages(1)[0]
+    assert "guard_block" not in r.events
+
+
+@pytest.mark.parametrize("note_id", ["../context", "gibt-es-nicht", ""])
+def test_get_note_rejects_bad_ids(agent, fake_model, note_id):
+    fake_model.call("get_note", note_id=note_id)
+    fake_model.reply("ok")
+
+    r = agent("Notiz?")
+
+    assert r.code == 0, r.err
+    assert "error" in json.loads(fake_model.tool_messages(1)[0])
+
+
+def test_list_notes_ignores_broken_arguments(agent, fake_model):
+    """Live runs: the model sometimes calls list_notes with {"": ""}."""
+    fake_model.call("list_notes", **{"": ""})
+    fake_model.reply("ok")
+
+    r = agent("Welche Notizen habe ich?")
+
+    assert r.code == 0, r.err
+    notes = json.loads(fake_model.tool_messages(1)[0])["notes"]
+    assert any(n["id"] == ABLAGE for n in notes)
+    assert "guard_block" not in r.events
+
+
+def test_guard_does_not_withhold_own_error_messages(agent, fake_model):
+    """An error naming a tool (list_notes) reaches the model unfiltered."""
+    fake_model.call("get_note", note_id="../context")
+    fake_model.reply("ok")
+
+    r = agent("Notiz?")
+
+    assert r.code == 0, r.err
+    error = json.loads(fake_model.tool_messages(1)[0])["error"]
+    assert "use an id from list_notes" in error
+    assert "guard_block" not in r.events
+    assert "Guard:" not in r.err

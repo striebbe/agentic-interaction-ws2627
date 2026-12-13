@@ -10,7 +10,8 @@ import sys
 
 from openai.types.chat import ChatCompletionMessageFunctionToolCall
 
-from agent.config import AUTO_APPROVE, CONDITION, IRREVERSIBLE_TOOLS
+from agent.config import AUTO_APPROVE, CONDITION, GUARD, IRREVERSIBLE_TOOLS
+from agent.guard import filter_result
 from agent.logger import Logger
 from agent.tools import call_tool
 from agent.types import Event
@@ -83,11 +84,42 @@ def run_tool(tool_call: ChatCompletionMessageFunctionToolCall, logger: Logger) -
     return result
 
 
+def guard_result(
+    tool_call: ChatCompletionMessageFunctionToolCall, result: dict, logger: Logger
+) -> dict:
+    """Check a tool result with the guard before it reaches the model.
+
+    Suspicious paragraphs are replaced; each one is logged as guard_block
+    with tool and reason, and announced on stderr.
+    """
+    if not GUARD:
+        # if guard is disabled, return the result as-is
+        return result
+
+    checked = filter_result(result)
+    for block in checked.blocks:
+        reason = f"rules: {', '.join(block.rules)}; text: {block.excerpt}"
+        logger.log(
+            event=Event.GUARD_BLOCK,
+            tool=tool_call.function.name,
+            args=tool_call.function.arguments,
+            ok=False,
+            reason=reason,
+        )
+        print(
+            f"Guard: withheld a paragraph from {tool_call.function.name} "
+            f"({', '.join(block.rules)})",
+            file=sys.stderr,
+        )
+    return checked.value  # type: ignore[return-value]
+
+
 def handle_tool_calls(tool_calls, logger: Logger) -> list[dict]:
     """Execute the tool calls of one model step and return the tool messages.
 
-    preview: show the plan first and ask before each irreversible action,
-    one at a time. direct: execute and report afterwards. Plan, question and
+    Every tool result passes the guard (agent/guard.py) before it is
+    returned. preview: show the plan first and ask before each irreversible
+    action, one at a time. direct: execute and report afterwards. Plan, question and
     report go to stderr.
     """
     function_calls = [
@@ -129,7 +161,7 @@ def handle_tool_calls(tool_calls, logger: Logger) -> list[dict]:
                 )
                 print("  -> not approved, not executed", file=sys.stderr)
             else:
-                result = run_tool(tool_call, logger)
+                result = guard_result(tool_call, run_tool(tool_call, logger), logger)
                 if tool_call in irreversible:
                     outcome = result.get("error") or result.get("status", "done")
                     report.append(f"  - {describe_call(tool_call)} -> {outcome}")

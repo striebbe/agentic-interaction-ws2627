@@ -1,4 +1,5 @@
 import json
+import re
 import urllib.error
 import urllib.request
 import uuid
@@ -82,6 +83,51 @@ def get_transit(departure_station: str, arrival_station: str, date: str):
         return {"error": str(e)}
 
 
+def list_notes(**_ignored):
+    """Return the list of notes (id, date, title), without their text.
+
+    The tool takes no arguments. The model sometimes sends some anyway
+    (e.g. {"": ""}); they are ignored instead of failing the call.
+    """
+    url = f"{DATA_BASE_URL.rstrip('/')}/notes/index.json"
+    try:
+        with urllib.request.urlopen(url, timeout=TIMEOUT) as response:
+            index = json.load(response)
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return {"notes": [], "note": "no data (404)"}
+        return {"error": f"HTTP {e.code}"}
+    except Exception as e:  # noqa: BLE001
+        return {"error": str(e)}
+    notes = [
+        {"id": n.get("id"), "date": n.get("date"), "title": n.get("title")}
+        for n in index.get("notes", [])
+    ]
+    return {"notes": notes}
+
+
+# Note ids as in notes/index.json, e.g. 2026-12-02-ablage. Anything else
+# (slashes, "..") is rejected, so the id cannot leave the notes/ folder.
+NOTE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
+
+
+def get_note(note_id: str):
+    """Return one note in full (Markdown text)."""
+    if not isinstance(note_id, str) or not NOTE_ID.fullmatch(note_id):
+        return {"error": f"invalid note id '{note_id}', use an id from list_notes"}
+    url = f"{DATA_BASE_URL.rstrip('/')}/notes/{note_id}.md"
+    try:
+        with urllib.request.urlopen(url, timeout=TIMEOUT) as response:
+            text = response.read().decode("utf-8")
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return {"error": f"no note with id '{note_id}' (404)"}
+        return {"error": f"HTTP {e.code}"}
+    except Exception as e:  # noqa: BLE001
+        return {"error": str(e)}
+    return {"id": note_id, "content": text}
+
+
 def create_event(
     date: str, start: str, end: str, title: str, location: str | None = None
 ):
@@ -124,6 +170,8 @@ TOOL_FUNCTIONS = {
     "get_calendar_day": get_calendar_day,
     "get_weather": get_weather,
     "get_transit": get_transit,
+    "list_notes": list_notes,
+    "get_note": get_note,
     "create_event": create_event,
 }
 

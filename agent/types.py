@@ -17,3 +17,4 @@ class Event(Enum):
     APPROVAL_REQUEST = "approval_request"
     APPROVAL_GRANTED = "approval_granted"
     APPROVAL_DENIED = "approval_denied"
+    GUARD_BLOCK = "guard_block"

@@ -1,4 +1,5 @@
 import sys
+import traceback
 from datetime import date
 
 import openai
@@ -140,6 +141,8 @@ def run(question: str, logger: Logger, today: date):
     except Exception as e:  # noqa: BLE001
         logger.log(event=Event.ERROR, ok=False)
         print(f"Error: unexpected error ({type(e).__name__}): {e}", file=sys.stderr)
+        print("Stack trace:", file=sys.stderr)
+        traceback.print_exc(file=sys.stderr)
         return 1
 
     print(answer)
